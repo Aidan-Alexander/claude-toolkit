@@ -145,6 +145,10 @@ h1 { margin: 0; font: 790 clamp(2.4rem, 1.7rem + 2.6vw, 3.4rem)/1 var(--font-dis
 .run-now span { display: inline-block; transition: transform 300ms ease; }
 .run-now:hover span { transform: rotate(180deg); }
 .checked .sub { grid-column: 2; font-size: 0.86rem; overflow-wrap: anywhere; }
+/* "Call's over": tells Claude a call Granola still hears has ended, so the next check summarises it */
+.call-over { margin-left: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: 600 0.76rem/1.5 var(--font-body); cursor: pointer; vertical-align: 1px; }
+.call-over:hover, .call-over:focus-visible { color: var(--accent); border-color: var(--accent); }
+.call-over-done { margin-left: 4px; color: var(--accent); font-weight: 600; }
 .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .stat { display: inline-flex; align-items: center; gap: 8px; font: 500 0.78rem/1 var(--font-mono); padding: 8px 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); font-variant-numeric: tabular-nums; }
 .stat::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
@@ -1156,6 +1160,44 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     }
   }
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-run-now]")) runNow(); });
+  // "Call's over": Claude waits for 15 quiet minutes before it treats a call as ended, and a room that keeps
+  // talking near the mic can hold a finished call back for hours. The button marks it over in meta/callover
+  // ({ ids: { meeting id: when } }); the next check summarises it straight away. A mark lasts a day.
+  function markedOver(id) {
+    const at = S.callover && S.callover.ids && S.callover.ids[id];
+    return !!(at && Date.now() - Date.parse(at) < DAY);
+  }
+  function callOver(id) {
+    if (!db || !id) return;
+    touch();
+    const ids = {};
+    const old = (S.callover && S.callover.ids) || {};
+    for (const [k, at] of Object.entries(old)) if (Date.now() - Date.parse(at) < DAY) ids[k] = at;
+    ids[id] = new Date().toISOString();
+    S.callover = { ids };
+    renderChecked();
+    enqueue("meta/callover", () => db.doc("meta/callover").set({ ids }))
+      .then(() => notice("Got it. Claude summarises it on its next check."))
+      .catch(saveFailed);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-call-over]");
+    if (b) callOver(b.getAttribute("data-call-over"));
+  });
+  function waitingLine(waiting) {
+    const parts = [];
+    waiting.forEach((w, i) => {
+      if (i) parts.push(" · ");
+      parts.push(w.title + (w.why ? " (" + w.why + ")" : ""));
+      if (w.id && w.why === "still going") {
+        parts.push(markedOver(w.id)
+          ? h("span", { class: "call-over-done" }, "marked over")
+          : h("button", { class: "call-over", type: "button", "data-call-over": w.id,
+              title: "It has ended: Claude summarises it on its next check instead of waiting for 15 quiet minutes" }, "Call's over"));
+      }
+    });
+    return parts;
+  }
   function renderChecked() {
     const box = $("checked");
     const r = S.run;
@@ -1172,7 +1214,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     let sub;
     if (failed) sub = "Claude's look at " + clock(ran) + " couldn't reach Granola, so calls since " + (checked ? clock(checked) : "then") + " may be missing for now.";
     else if (stale) sub = "Claude hasn't checked since then, so its scheduled run may have stopped. Is the Claude app open, and the computer awake?";
-    else if (waiting.length) sub = "Not in yet: " + waiting.map((w) => w.title + (w.why ? " (" + w.why + ")" : "")).join(" · ");
+    else if (waiting.length) sub = ["Not in yet: ", ...waitingLine(waiting)];
     else sub = "Every call that had ended by then is on this page.";
     box.className = "checked" + (failed ? " failed" : stale ? " stale" : "");
     box.replaceChildren(
@@ -1490,6 +1532,8 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       S.run = run ? run.data() : null;
       const settings = snap.docs.find((d) => d.id === "settings");
       S.settings = settings ? settings.data() : null;
+      const callover = snap.docs.find((d) => d.id === "callover");
+      S.callover = callover ? callover.data() : null;
       const connectors = snap.docs.find((d) => d.id === "connectors");
       S.connectors = connectors ? connectors.data() : null;
       S.got.add("meta");

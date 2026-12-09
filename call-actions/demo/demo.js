@@ -74,7 +74,12 @@
       reply: "Done: it's in your calendar for the first Monday back.", createdAt: ago(48 * HOUR) }),
     // Yours
     "a-review": Object.assign(fromCall("c-theo", 3), { text: "Review Theo's win-wins V2, especially the yellow highlights", kind: "yours", state: "open", who: "for Theo", due: day(1),
-      claude: "Theo's V2 links product and market characteristics to kinds of effects; he wants your take on the yellow-highlighted bits.", links: [demo("Win-wins V2")], createdAt: ago(50 * HOUR) }),
+      claude: "Theo's V2 links product and market characteristics to kinds of effects; he wants your take on the yellow-highlighted bits.", links: [demo("Win-wins V2")], createdAt: ago(50 * HOUR),
+      // A job Claude's check thought was best done in a Claude Code session, so it wrote the prompt.
+      sessionSuggested: true,
+      sessionPrompt: "I need to review Theo's win-wins V2 before it's due tomorrow. It links product and market characteristics to kinds of effects, and Theo wants my take on the yellow-highlighted bits in particular. It came from my call with Theo.\n\n"
+        + "1. Read the doc and list every yellow-highlighted passage.\n2. For each one, say what it claims and where you think it's weak or unclear.\n3. Go through them with me and note my view on each.\n4. Draft a comment for each highlight from what we agree, for me to post myself.\n\n"
+        + "Done means I have a comment ready for every highlight, and a two-line summary for Theo." }),
     "a-funder": Object.assign(fromCall("c-incub", 4), { text: "Report back to Marta after my call with a funder about incubation", kind: "yours", state: "open", who: "for Marta", priority: "P2",
       claude: "Your call with the funder is on Friday at 15:00.", createdAt: ago(24 * HOUR) }),
     // Claude's turn
@@ -228,5 +233,28 @@
   }
 
   const user = { isOwner: () => Promise.resolve(true) };
-  window.claude = { use: (name) => Promise.resolve(name === "db" ? db : name === "user" ? user : null) };
+  // Claude on the page writing a hand-off prompt: canned here, built from the item's card and streamed in.
+  const sample = (input, opts) => {
+    let card = {};
+    try { card = JSON.parse(String(input).split("The card, as JSON:")[1]); } catch (e) {}
+    const text = "Let's work through this to-do together: " + String(card.todo || "this one") + "."
+      + (card.cameFrom ? " It came from " + card.cameFrom + (card.forWhom ? ", " + card.forWhom : "") + (card.due ? ", and it's due " + card.due : "") + "." : "")
+      + (card.whatClaudeSaidAboutIt ? " What we know so far: " + card.whatClaudeSaidAboutIt : "")
+      + "\n\n1. Read what's linked on the item and tell me what you think needs doing.\n2. Agree a plan with me before you start.\n"
+      + "3. Do it, checking with me at each decision.\n4. Leave anything for other people as a draft for me to send.\n\n"
+      + "Done means it's finished and I've checked it. (In this demo Claude's prompt is canned.)";
+    return new Promise((resolve) => {
+      let i = 0;
+      const tick = () => {
+        i = Math.min(text.length, i + 14);
+        if (opts && opts.onText) opts.onText({ text: text.slice(0, i) });
+        if (i < text.length) setTimeout(tick, 30); else resolve({ text });
+      };
+      setTimeout(tick, 500);
+    });
+  };
+  // No local server here, as on most computers: "Start the session" copies the prompt instead.
+  const mcp = { callTool: () => Promise.reject(Object.assign(new Error("No local server in this demo"), { code: "server_not_connected" })) };
+  const caps = { db, user, sample, mcp };
+  window.claude = { use: (name) => Promise.resolve(Object.prototype.hasOwnProperty.call(caps, name) ? caps[name] : null) };
 })();

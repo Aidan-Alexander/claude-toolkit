@@ -47,7 +47,6 @@ The page reads and writes these collections. Write times as UTC ISO strings with
 - From Asana: `source: "asana"`, `asanaGid`, `asanaUrl` (the task's link: the page's title links to it), `asanaName` (its name in Asana when last synced), `asanaProject` (its first project's name, else its parent's, or null), `asanaSection`, `asanaParent` and `asanaParentUrl` (the parent task's name and link, for a subtask: the page shows "Parent › Task"), and `asanaCompleted` (whether Claude has ticked it off in Asana).
 - The user's edits on the page: `text` with `titleEdited: true`, and `claude` with `claudeEdited: true`, plus `editedAt`. Treat edited ones as their corrections. When you write new `claude` text, set `claudeEdited: false`.
 - Written by the page: `note`, `noteAt`, `noteUnread` (a note Claude hasn't read yet), `prevState`, `queuedAt`, `doneAt`, `snoozeUntil`, `snoozedAt`, `priorityAt`, `createdAt`, `updatedAt`. Claude writes `wokeAt` when it brings a snoozed item back.
-- Handing an item to a Claude Code session: `sessionPrompt` (the opening prompt Claude wrote for the session), `sessionSuggested` (true when a run thinks the item is best done in one: the page says so on the item) and `sessionAt` (written by the page when the user hands the item over: a live session has it until this is null again).
 - Ids: `<first 8 characters of the meeting ID>-<n>` for items from a call; `fu-gmail-<thread ID>-<YYYYMMDD of the user's unanswered message>` or `fu-slack-<channel ID>-<message ts>` for follow-ups, and `fu-in-gmail-…` or `fu-in-slack-…` (the same, for the message sent to them) for ones waiting on the user; `asana-<task gid>` for Asana tasks. The page gives the user's own items random ids.
 
 **`calls`**: one document per Granola meeting; the id is the meeting ID. Fields: `status` (`working`, `done`, `skipped` or `failed`), `startedAt` and `attempts`; and, once the call is done, `title`, `date` ("YYYY-MM-DD"), `summaryUrl`, `actionCount`, `error` (or null) and `addedAt`. The page lists calls that have `addedAt` under "Recent calls".
@@ -68,8 +67,6 @@ Make these reads together:
 - `query` `actions` where `state` `==` `"snoozed"`;
 - `query` `feedback`, limit 100. The ones without a `reply` are new.
 
-Leave out any item with `sessionAt` set: a live Claude Code session has it, and writes back to it itself (see "Handed to a Claude Code session").
-
 **Each snoozed item whose `snoozeUntil` is today or earlier:** update it to `state: "open"`, `wokeAt` (now) and `snoozeUntil: null`. Leave the others alone.
 
 **Each queued or working item with `request: "undo"`** (the user pressed Undo on something Claude did). Reverse what Claude did for that item, found from its `claude` text and links, and touch nothing else: delete the calendar hold (only one whose description says "Added by Claude from your Call actions tracker"), remove the agenda point it added (with `update_doc`), move a doc it made to the Trash, put back text it changed in an existing doc, or delete its unsent draft. If it can't be undone cleanly (someone has since replied under the point or edited the doc, or it has gone), set `state: "open"`, `request: null` and say why in `reply`. Otherwise set `state: "dropped"`, `doneAt`, `undone: true`, `request: null` and `reply`: one line on what you undid.
@@ -78,7 +75,7 @@ Leave out any item with `sessionAt` set: a live Claude Code session has it, and 
 1. Update it to `state: "working"`.
 2. Do it within the hard limits, as "Doing the work" describes. The user's `note`, if there is one, is the instruction. If it came from a call, read that call's summary doc (`summaryUrl`) for context. If it's a follow-up, the thread is the context: "make it shorter" redrafts the Gmail draft on that thread, and "draft it" on a Slack follow-up makes a Slack draft in that thread or DM.
 3. Update it to `state: "open"`, `claudeEdited: false`, `kind`: `"drafted"` if the user still has to check and send or finish the result, or `"did"` if Claude did the whole thing (such as a calendar hold or agenda point they asked for), `noteUnread: false`, `claude`: one or two sentences on what you did and what's left for the user, and `links`: the new links added to its existing ones. It goes back on their list until they've checked or sent the result.
-4. If it can't be done within the hard limits, or needs something only the user has, put it back to `state: "open"` and set `reply` to say why and what you did instead. If one of their own items is too vague to act on, ask in `reply` for what's missing. If it's a job for a live session (more than a run can do, or it needs the user's decisions along the way), also write `sessionPrompt` as "Working out the actions" section 2 describes, set `sessionSuggested: true`, and end `reply` with: "I've written a prompt for a Claude Code session: click Hand off to Claude Code below."
+4. If it can't be done within the hard limits, or needs something only the user has, put it back to `state: "open"` and set `reply` to say why and what you did instead. If one of their own items is too vague to act on, ask in `reply` for what's missing.
 
 **Each item with an unread note:** set `reply` (one or two sentences) and `noteUnread: false`, and act on the note:
 - On a dropped or dismissed item, the note is usually why they dropped it. Thank them briefly and say what you'll do differently. Steps 3 and 4 read these notes again as lessons.
@@ -114,7 +111,7 @@ For a call taken over from a stopped run whose `calls` document already has a `s
 Without the Agent tool, do the same yourself, one call at a time.
 
 Then, for each call, write to the tracker with one ArtifactData `batch`:
-- `set` one `actions` document per item, with the fields under "The tracker's data". Map each item's `kind`: "drafted" (or the older "done") becomes `kind: "drafted"` with `state: "open"`; "did" becomes `kind: "did"` with `state: "open"`; "plan" becomes `kind: "plan"` with `state: "needs_ok"`; "yours" becomes `kind: "yours"` with `state: "open"`. An item with `alreadyDone: true` gets `state: "done"` and `doneAt`. Add `source: "call"`, the call fields, `createdAt` and `updatedAt`. An item with a `sessionPrompt` keeps it, with `sessionSuggested: true`, unless it's `alreadyDone`.
+- `set` one `actions` document per item, with the fields under "The tracker's data". Map each item's `kind`: "drafted" (or the older "done") becomes `kind: "drafted"` with `state: "open"`; "did" becomes `kind: "did"` with `state: "open"`; "plan" becomes `kind: "plan"` with `state: "needs_ok"`; "yours" becomes `kind: "yours"` with `state: "open"`. An item with `alreadyDone: true` gets `state: "done"` and `doneAt`. Add `source: "call"`, the call fields, `createdAt` and `updatedAt`.
 - `update` the call's `calls` document, pinned with its `if_version`: `status: "done"`, `title`, `date`, `summaryUrl`, `actionCount`, `error: null` and `addedAt`.
 
 If the summary failed, put the call back for the next run (`status` stays `working`, and the next run takes it over), or mark it `failed` after 3 attempts. If the summary worked but the actions step failed, still add the call, with `actionCount: 0` and the `error`, so the user can see it.
@@ -195,15 +192,6 @@ If settings.md says Claude should only list actions, every item is "yours". If `
 
 Be sparing with Done: one excellent draft beats three middling ones. "No clear actions" is a fine outcome.
 
-**Best done in a Claude Code session.** Some jobs need back-and-forth with the user, or work a run can't do: editing sheets, slides or other people's files, or many steps with decisions along the way. Don't do part of one and stop, and don't just say it needs a session. Put it in the bucket it belongs in (usually Plan or Yours), and also write `sessionPrompt`: the opening prompt for a fresh Claude Code session in which they'll do it with Claude. The page's "Hand off to Claude Code" button then uses it as it is, and the item shows that Claude suggests it.
-- Write it at the level of your plans on the tracker, in their voice: first person, to Claude.
-- One or two sentences on what they want done and the context a fresh session needs: the call, who it's for, any deadline, and what Claude has already done or found.
-- The steps as a short numbered list (three to six), then one line on what done looks like.
-- Each link as its full URL, where it's used. Under about 200 words, plain text.
-- Leave out where the item lives and how to report back: the page adds that.
-
-Most actions don't need one: keep it for jobs where a session clearly beats a run.
-
 Before you draft anything to a person, check the user hasn't already done it: people often send the link during the call itself. Look at their sent Gmail (and Slack, if connected) to that person since the call started. If they've done it, mark the action `alreadyDone` and draft nothing.
 
 ### 3. Doing the work
@@ -232,7 +220,6 @@ A JSON object, `{"summaryUrl": "<the summary doc's link>", "items": [...]}`, wit
 - `claude`: one or two plain sentences. For drafted or did: what Claude did and what's left for the user. For plan: what Claude would produce and how many minutes the user's review would take. For yours: useful context, or null.
 - `links`: `[{"label": "...", "url": "..."}]`, http(s) only, or `[]`.
 - `alreadyDone`: true if they've already done it, otherwise false.
-- `sessionPrompt`: only for a job best done in a Claude Code session (section 2): the session's opening prompt. Leave it out otherwise.
 
 With no clear actions, return `{"summaryUrl": "...", "items": []}`.
 
@@ -264,23 +251,6 @@ Find emails and Slack messages still waiting on a reply: ones the user sent that
 11. For each follow-up on the tracker that's still `open` or `snoozed`, check whether the thread has moved on since `sentAt`: for one the user sent, whether the person has replied; for one sent to them, whether they have (Gmail `get_thread`; Slack `slack_read_thread` and later messages in that channel or DM).
 
 **Each new item:** an id (see "The tracker's data"), `text` ("Follow up with Dana about the renewal budget", or "Reply to Priya about the venue": a verb first, under about 12 words), `channel`, `direction`, `who` (the person and their organisation, or the person and the channel), `sentAt`, `claude` (one or two sentences: what the user asked, why it's worth chasing, and whether a draft is ready), `links` (the email thread, where the draft sits; or the Slack message's permalink), and `gmailThreadId`, or `slackChannelId` and `slackTs`.
-
----
-
-## Handed to a Claude Code session
-
-This section is for a live Claude Code session the user hands an item to, not for runs. Each item on the page has a "Hand off to Claude Code" button, beside "Ask Claude to do it": Claude writes the opening prompt for a fresh session (a run writes it ahead as `sessionPrompt` when it thinks a job needs one; otherwise Claude on the page writes it when the user clicks, from the item and anything they typed in its note box), and the page opens a new Claude Code session with it where it can, or else copies it for them to paste into one. The page also sets `sessionAt` on the item, so runs leave it alone. The prompt ends with the item's path (`actions/<id>`) and points here.
-
-- It's a live session: the user is there, so the hard limits below, which are for runs, don't bind it. Work as in any session: check with them before sending anything or changing files other people use. The "My own rules" in their settings.md still apply, and settings.md has the tracker's link.
-- Start by reading the item, for its latest notes and links: ArtifactData `get` on the tracker's link, path `actions/<id>`.
-- When the work is done, or they say to stop there, `get` the item again and `update` it, pinned with its `if_version`, changing only these fields:
-  - `claude`: one or two sentences on what was done, and what's left for them, if anything;
-  - `links`: the item's links plus any new ones, `[{label, url}]`, http(s) only;
-  - `reply`: "Done in a Claude Code session on <day, e.g. Wed 9 Dec>: <one line>.";
-  - `kind`: "drafted" if what's left is to check or send something the session made;
-  - `claudeEdited: false`, `sessionAt: null` and `updatedAt` (now).
-- Tick it off as well (`state: "done"`, `doneAt` now) only if they say it's finished. Otherwise it goes back on their list.
-- If they'd rather a run carried on with it, set `sessionAt: null` and say in `reply` what's left. The item's "Ask Claude" box is then back, for them to ask.
 
 ---
 

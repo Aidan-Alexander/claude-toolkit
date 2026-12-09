@@ -33,7 +33,6 @@ I keep it open all day. I have a lot of calls, and most end with a handful of sm
 - tick items off, set priorities (anything due tomorrow turns top priority by itself), snooze items for a day to a month, or drop or dismiss them with a reason;
 - add your own items, and tick "Ask Claude to do it";
 - leave Claude a note on any item ("make the draft shorter");
-- hand a bigger job to a new Claude Code session: "Ask Claude to do it" is for a quick job Claude can finish on its next check, and "Hand off to Claude Code", beside it, is for one that needs back-and-forth. Claude writes the session's opening prompt and copies it for you to paste, and the session writes back to the item when it's done. Claude's checks suggest it for jobs that need it;
 - tell Claude how to work in the "Tell Claude" box ("don't draft emails to my manager"). It applies that from then on, and learns from your reasons for dropping things.
 
 ## Choices on the setup screen
@@ -72,7 +71,6 @@ Claude installs the toolkit plugin if you don't have it yet, checks your connect
 
 - **The page:** it's pinned to your claude.ai sidebar. Keep it open: it updates live.
 - **Run it now:** say "check my calls" in Claude Code.
-- **Hand off a bigger job:** click "Hand off to Claude Code" on an item (beside "Ask Claude to do it"), with a note first if you like. Claude writes a prompt for a new Claude Code session and copies it: paste it into a new session. The item says "In Claude Code" until that session writes back, and Claude's checks leave it alone meanwhile. "Take it back" returns it to your list.
 - **Pause it:** in the Claude app's sidebar, open Scheduled → Call actions and switch it off.
 - **Update it:** say "update Aidan's toolkit". Your settings, your own rules and your tracker are kept.
 
@@ -122,4 +120,3 @@ Claude installs the toolkit plugin if you don't have it yet, checks your connect
 - 2026-11-13: With the Google Slides connector, Claude can make a deck too, with the AI disclaimer under its title on the first slide. Forms are drafted as a doc, ready to paste into Google Forms, because there's no Google Forms connector yet. With the Google Sheets connector, sheets can have several tabs and formulas.
 - 2026-11-17: The model choice under the gear now says what it's for: it picks who does each whole check, so it's the main way to use less of your Claude allowance, and Sonnet is likelier to miss the odd action.
 - 2026-11-26: Calls no longer get stuck as "still going". Granola now stamps transcripts with the time of day instead of the time since recording started, and the check reads both.
-- 2026-12-09: Hand a bigger job to a fresh Claude Code session: "Hand off to Claude Code" sits beside "Ask Claude to do it" on every item. Claude writes the session's opening prompt, at the level of its plans, from the item and anything you type in its note box. The session writes back to the item when it's done, and Claude's checks leave the item alone meanwhile. Checks also write the prompt themselves for jobs that need back-and-forth. Updating gives your page one more permission, to ask Claude for these prompts: the first time, the page asks you to allow it.

@@ -300,11 +300,7 @@ textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line-str
 textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 textarea::placeholder { color: var(--faint); }
 .label { font-size: 0.86rem; color: var(--muted); }
-details.more.handoff[open] { display: flex; flex-direction: column; gap: 8px; }
-details.more.handoff[open] > summary { margin-bottom: 0; }
-details.more.handoff textarea { min-height: 11rem; }
-details.more.handoff textarea:disabled { color: var(--muted); }
-details.more.handoff .row { margin-top: 0; }
+.item .hint { margin: 8px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--muted); }
 
 /* priority pill */
 .prio-wrap { position: relative; display: inline-flex; flex: none; align-self: start; }
@@ -702,20 +698,10 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     else if (what === "note") { if (!note) { box && box.focus(); return; } fields = withNote({}); }
     else if (what === "snooze") fields = withNote({ state: "snoozed", snoozeUntil: localDay(new Date(Date.now() + days * DAY)), snoozedAt: now, wokeAt: null, prevState: a.state === "snoozed" ? "open" : a.state });
     else if (what === "wake") fields = { state: "open", snoozeUntil: null, wokeAt: null };
-    // Handing it to a Claude Code session (see "handing an item to a Claude Code session" below).
-    else if (what === "ho-start") {
-      const t = $("ho-" + id);
-      const text = t ? t.value.trim() : "";
-      if (!text || (handoff.get(id) || {}).writing) { if (t) t.focus(); return; }
-      startSession(id, text);
-      return;
-    }
-    else if (what === "ho-rewrite") { writeSessionPrompt(id, true); return; }
-    else if (what === "ho-copy") {
-      copyText((a.sessionPrompt || "") + sessionFooter(a))
-        .then((ok) => notice(ok ? "Copied: paste it into a new Claude Code session." : "Couldn't copy it here: select the prompt under “The session's prompt” and copy it."));
-      return;
-    }
+    // Handing it to a Claude Code session (see "handing an item to a Claude Code session" below). A note typed in
+    // the box goes into the session's prompt.
+    else if (what === "handoff") { if (handoff.has(id)) return; if (box && note) box.value = ""; handOff(id, note); return; }
+    else if (what === "ho-again") { openSession(a, a.sessionPrompt || plainPrompt(a, "")).then(sessionNotice); return; }
     else if (what === "ho-back") fields = { sessionAt: null };
     if (!fields) return;
     if (box && note) box.value = "";
@@ -823,28 +809,31 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
   });
 
   // ---------- handing an item to a Claude Code session ----------
-  // Bigger jobs, with back-and-forth, go to a fresh Claude Code session (added 2026-12-09). Claude writes the
-  // session's opening prompt, at the level of its plans on this page: Claude's scheduled check does, when it thinks
-  // a job needs a session (sessionPrompt, with sessionSuggested), and otherwise Claude on this page does (the sample
-  // capability) when the box opens. Pages inside the Claude app can't open claude://code links, so a local
-  // "automations" server on this computer opens the session where there is one (open_code_session), with the
-  // prompt typed in and nothing sent. In a browser the page tries the link itself; and whenever it can't tell that
-  // the session opened, it also copies the prompt to paste. Starting sets sessionAt: Claude's checks then leave the
+  // Bigger jobs, with back-and-forth, go to a fresh Claude Code session (added 2026-12-09). "Hand off to Claude Code"
+  // sits beside "Ask Claude to do it": that one is for a quick job Claude's next check can finish, this one opens a
+  // session to work through a bigger job with you. Claude writes the session's opening prompt, at the level of its
+  // plans on this page: Claude's scheduled check writes it ahead when it thinks a job needs a session (sessionPrompt,
+  // with sessionSuggested), and otherwise Claude on this page writes it on the click (the sample capability), from
+  // the item and anything typed in its note box. The page doesn't show the prompt: the new session does, ready to
+  // send. Pages inside the Claude app can't open claude://code links, so a local "automations" server on this
+  // computer opens the session where there is one (open_code_session), with the prompt typed in and nothing sent;
+  // anywhere else the page copies the prompt to paste. Handing off sets sessionAt: Claude's checks then leave the
   // item to the session, which writes back to it when it's done (SESSION_NOTE says where its rules are).
   const SESSION_NOTE = " on my Call actions tracker, whose link is in ~/.claude/toolkit/call-actions/settings.md. When we're done, update it as the call-actions skill's section “Handed to a Claude Code session” says.";
-  const CODE_FOLDER = "";  // the folder new sessions open in ("" for the app's choice)
-  const handoff = new Map();  // item id -> { text, writing, plain }
+  const handoff = new Set();  // items Claude is writing a prompt for
+  let hasMcp = false;  // whether this page can ask a local server to open sessions (otherwise it copies the prompt)
 
   // A capability the page declares, or null where this viewer can't use it (a browser, a phone, a copy without it).
   async function cap(name) {
     try { return window.claude && typeof window.claude.use === "function" ? await window.claude.use(name) : null; }
     catch (e) { return null; }
   }
+  cap("mcp").then((m) => { if (m) { hasMcp = true; render(); } });
   function sessionFooter(a) {
     return "\n\n(This is item actions/" + a.id + SESSION_NOTE + ")";
   }
-  // What Claude knows about the item: the same things the card shows.
-  function sessionCard(a) {
+  // What Claude knows about the item: the same things the card shows, and what you've just typed.
+  function sessionCard(a, note) {
     const from = a.callTitle ? "my call “" + a.callTitle + "”" + (a.callDate ? " on " + a.callDate : "")
       : isFollowup(a) ? "my follow-ups: " + (a.channel === "slack" ? "a Slack message" : "an email")
         + (a.direction === "received" ? " waiting on my reply" : " of mine still waiting on a reply")
@@ -854,9 +843,10 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       .map((l) => ({ label: String(l.label || "Link"), url: safeUrl(l.url) }));
     [["Call summary", a.summaryUrl], ["Asana task", a.asanaUrl]].forEach(([label, u]) => { if (safeUrl(u)) links.push({ label: label, url: safeUrl(u) }); });
     return { todo: a.text, cameFrom: from, forWhom: a.who || null, due: a.due || null, whatClaudeSaidAboutIt: a.claude || null,
-             myLatestNote: a.note || null, claudesLatestReply: a.reply || null, links: links };
+             myLatestNote: a.note || null, claudesLatestReply: a.reply || null, whatIWantNow: note || null,
+             promptClaudeWroteEarlier: (note && a.sessionPrompt) || null, links: links };
   }
-  function promptAsk(a) {
+  function promptAsk(a, note) {
     const st = settingsNow();
     const me = String(st.name || "").trim();
     return [
@@ -865,49 +855,25 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       "- one or two sentences on what I want done, with the context a fresh session needs: where it came from, who it's for, any deadline, and what Claude has already done or found;",
       "- the steps, as a short numbered list (three to six);",
       "- one line on what done looks like.",
-      "Put each link in as its full URL, where it's used. Use only what the card below says: don't invent facts, names, dates or links. Under 200 words. Plain text, with no headings, bold or em dashes. "
+      "If the card says what I want now, build the message around that. Put each link in as its full URL, where it's used. Use only what the card below says: don't invent facts, names, dates or links. Under 200 words. Plain text, with no headings, bold or em dashes. "
         + (st.spelling === "american" ? "American" : "British") + " spelling. Reply with the message alone.",
       "",
       "The card, as JSON:",
-      JSON.stringify(sessionCard(a), null, 1),
+      JSON.stringify(sessionCard(a, note), null, 1),
     ].join("\n");
   }
   // Where Claude can't write it here: the card's facts, plainly.
-  function plainPrompt(a) {
-    const c = sessionCard(a);
+  function plainPrompt(a, note) {
+    const c = sessionCard(a, note);
     return [
       "Help me with this to-do from my Call actions tracker: " + c.todo + (c.forWhom ? " (" + c.forWhom + ")" : "") + (c.due ? ", due " + c.due : "") + ". It came from " + c.cameFrom + ".",
+      c.whatIWantNow ? "What I want: " + c.whatIWantNow : null,
       c.whatClaudeSaidAboutIt ? "What Claude said about it: " + c.whatClaudeSaidAboutIt : null,
       c.myLatestNote ? "My latest note on it: " + c.myLatestNote : null,
       c.claudesLatestReply ? "Claude's latest reply: " + c.claudesLatestReply : null,
       c.links.length ? "Links: " + c.links.map((l) => l.label + " " + l.url).join(", ") : null,
       "Start by telling me how you'd go about it.",
     ].filter(Boolean).join("\n\n");
-  }
-  function showPrompt(id, text) {
-    const t = $("ho-" + id);
-    if (t) t.value = text;
-  }
-  async function writeSessionPrompt(id, again) {
-    const a = S.actions.get(id);
-    const ho = handoff.get(id);
-    if (!a || (ho && ho.writing) || (ho && !again)) return;
-    if (!again && a.sessionPrompt) { handoff.set(id, { text: a.sessionPrompt }); showPrompt(id, a.sessionPrompt); render(); return; }
-    const sample = await cap("sample");
-    if (!sample) { const p = plainPrompt(a); handoff.set(id, { text: p, plain: true }); showPrompt(id, p); render(); return; }
-    handoff.set(id, { text: "", writing: true });
-    showPrompt(id, "");
-    render();
-    let text = "", plain = false;
-    try {
-      const res = await sample(promptAsk(a), { modelTier: "default", cache: false,
-        onText: (ev) => { const cur = handoff.get(id); if (cur) cur.text = ev.text; showPrompt(id, ev.text); } });
-      text = String((res && res.text) || "").trim();
-    } catch (e) {}
-    if (!text) { text = plainPrompt(a); plain = true; }
-    handoff.set(id, { text: text, plain: plain });
-    showPrompt(id, text);
-    render();
   }
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
@@ -920,66 +886,71 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       return ok;
     } catch (e) { return false; }
   }
-  async function startSession(id, text) {
-    const a = S.actions.get(id);
-    if (!a) return;
+  // Opens a new Claude Code session with the prompt typed in, or copies the prompt where that can't happen here.
+  async function openSession(a, text) {
     const full = text + sessionFooter(a);
     const mcp = await cap("mcp");
-    let opened = false, oldServer = false;
+    let oldServer = false;
     if (mcp) {
-      try { await mcp.callTool("host:automations", "open_code_session", { prompt: full }, { cache: false }); opened = true; }
+      try { await mcp.callTool("host:automations", "open_code_session", { prompt: full }, { cache: false }); return { how: "opened" }; }
       catch (e) {
-        if (e && e.code === "cancelled") return;
-        // No local server here: copy instead. Any other failure is usually an older copy of the server, which the
-        // Claude app swaps for the new one when it restarts.
+        if (e && e.code === "cancelled") return { how: "cancelled" };
+        // No local server here (a browser, another computer): copy instead. Any other failure is usually an older
+        // copy of the server, which the Claude app swaps for the new one when it restarts.
         oldServer = !e || e.code !== "server_not_connected";
       }
-    } else {
-      // Not in the Claude app (a browser, say): the browser may hand the link to the app.
-      const q = new URLSearchParams({ q: full });
-      if (CODE_FOLDER) q.set("folder", CODE_FOLDER);
-      try { window.open("claude://code/new?" + q.toString(), "_blank"); } catch (e) {}
     }
-    const copied = opened ? false : await copyText(full);
+    return { how: (await copyText(full)) ? "copied" : "uncopied", oldServer: oldServer };
+  }
+  function sessionNotice(r) {
+    if (r.how === "opened") notice("Opened a new Claude Code session with Claude's prompt typed in: press Enter there to start.");
+    else if (r.how === "copied") notice("Copied Claude's prompt: paste it into a new Claude Code session."
+      + (r.oldServer ? " (For this button to open the session itself, quit and reopen the Claude app once.)" : ""), true);
+    else if (r.how === "uncopied") notice("Claude's prompt is ready, but this page couldn't copy it: click “" + againLabel() + "” on the item.", true);
+  }
+  // The button: Claude writes the prompt (or uses the one a check wrote ahead), then the session opens with it.
+  async function handOff(id, note) {
+    let a = S.actions.get(id);
+    if (!a || handoff.has(id)) return;
+    handoff.add(id);
+    render();
+    // A check's prompt is used as it is while it's fresh; once a session has had the item, things have moved on.
+    let text = !note && a.sessionSuggested && a.sessionPrompt ? String(a.sessionPrompt) : "";
+    if (!text) {
+      const sample = await cap("sample");
+      if (sample) {
+        try {
+          const res = await Promise.race([sample(promptAsk(a, note), { modelTier: "default", cache: false }),
+            new Promise((done) => setTimeout(() => done(null), 45000))]);
+          text = String((res && res.text) || "").trim();
+        } catch (e) {}
+      }
+      if (!text) text = plainPrompt(a, note);
+    }
+    a = S.actions.get(id) || a;
+    const r = await openSession(a, text);
+    if (r.how === "cancelled") {
+      handoff.delete(id);
+      render();
+      const t = $("note-" + id);
+      if (t && note && !t.value) t.value = note;
+      return;
+    }
     update(id, Object.assign({ sessionAt: new Date().toISOString(), sessionPrompt: text, sessionSuggested: null },
-      a.state === "needs_ok" ? { state: "open", prevState: a.state } : {}));
-    handoff.delete(id);
-    if (opened) notice("Opened in the Claude app with the prompt typed in. Check it, then press Enter.");
-    else if (!copied) notice("Couldn't copy it here: open “The session's prompt” on the item and copy it from there.", true);
-    else if (mcp) notice("Copied the prompt: paste it into a new Claude Code session." + (oldServer ? " (For this button to open the session itself, quit and reopen the Claude app once.)" : ""), true);
-    else notice("Copied the prompt. If no Claude Code session opened with it, start one and paste it in.", true);
+      a.state === "needs_ok" ? { state: "open", prevState: a.state } : {}))
+      .finally(() => { handoff.delete(id); render(); });
+    sessionNotice(r);
   }
-  document.addEventListener("input", (e) => {
-    const t = e.target;
-    if (!t.id || !t.id.startsWith("ho-")) return;
-    const cur = handoff.get(t.id.slice(3));
-    if (cur && !cur.writing) cur.text = t.value;
-  });
-  // Opening the box gets Claude writing (toggle doesn't bubble, so listen on the way down).
-  document.addEventListener("toggle", (e) => {
-    const d = e.target;
-    if (d.matches && d.matches("details.handoff") && d.open) writeSessionPrompt(d.getAttribute("data-ho"), false);
-  }, true);
-
-  function handoffBox(a) {
-    const ho = handoff.get(a.id) || {};
-    const writing = !!ho.writing;
-    return h("details", { class: "more handoff", id: "hobox-" + a.id, "data-ho": a.id },
-      h("summary", null, a.sessionSuggested ? "Hand off to Claude Code (Claude suggests it)" : "Hand off to Claude Code"),
-      h("label", { class: "label", for: "ho-" + a.id }, writing ? "Claude is writing the session's opening prompt…"
-        : ho.plain ? "Claude couldn't write the prompt here, so this is the card's facts. Change anything you like, then start the session."
-        : "Claude's opening prompt for a new Claude Code session. Change anything you like, then start it: nothing is sent until you press Enter there."),
-      h("textarea", { id: "ho-" + a.id, rows: "10", maxlength: "7000", disabled: writing }, ho.text || ""),
-      h("div", { class: "row" }, btns([["ho-start", "Start the session", "primary"], ["ho-rewrite", "Rewrite"]])));
+  function handoffBtn(a, primary, small) {
+    const writing = handoff.has(a.id);
+    return h("button", { class: "btn" + (small ? " small" : "") + (primary ? " primary" : ""), type: "button", "data-act": "handoff",
+      disabled: writing, title: "Claude writes a prompt and opens a new Claude Code session to work through this with you" },
+      writing ? "Writing the prompt…" : "Hand off to Claude Code");
   }
-  // An item handed to a session: the session has it until it writes back, or until he takes it back.
+  function againLabel() { return hasMcp ? "Open it again" : "Copy the prompt"; }
+  // An item handed to a session: the session has it until it writes back, or until you take it back.
   function sessionRow(a) {
-    return [
-      h("div", { class: "row" }, btns([["ho-copy", "Copy the prompt"], ["ho-back", "Take it back"]])),
-      h("details", { class: "more", id: "hoseen-" + a.id },
-        h("summary", null, "The session's prompt"),
-        h("textarea", { rows: "8", readonly: "readonly", "aria-label": "The session's prompt" }, (a.sessionPrompt || "") + sessionFooter(a))),
-    ];
+    return h("div", { class: "row" }, btns([["ho-again", againLabel()], ["ho-back", "Take it back"]]));
   }
 
   // ---------- rendering ----------
@@ -1006,7 +977,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       a.kind === "drafted" ? h("span", { class: "chip claude" }, "Claude drafted") : null,
       a.kind === "did" ? h("span", { class: "chip claude" }, "Claude did it") : null,
       a.sessionAt ? h("span", { class: "chip claude", title: "A Claude Code session has it, and updates this item when you're done" }, "In Claude Code since " + fmtDay(a.sessionAt))
-        : a.sessionSuggested ? h("span", { class: "chip claude", title: "Claude thinks this needs some back-and-forth: open “Hand off to Claude Code” below" }, "Best done in Claude Code") : null,
+        : a.sessionSuggested ? h("span", { class: "chip claude", title: "Claude thinks this needs some back-and-forth, and has a prompt ready: click “Hand off to Claude Code”" }, "Best done in Claude Code") : null,
       woke(a) ? h("span", { class: "chip soon" }, "Back from snooze") : null,
       isFollowup(a) ? h("span", { class: "chip" }, (a.channel === "slack" ? "Slack" : "Email") + (a.direction === "received" ? " · waiting on you since " : " · no reply since ") + fmtDay(a.sentAt)) : null,
       isAsana(a) ? asanaChip(a) : null,
@@ -1022,16 +993,19 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     const days = Math.floor((Date.now() - since) / DAY);
     return days >= 3 ? h("span", { class: "age" }, "open " + days + " days") : null;
   }
+  // Small buttons from [action, label, class] lists; a button made elsewhere passes straight through.
   function btns(list) {
-    return list.map(([act, label, cls]) => h("button", { class: "btn small" + (cls ? " " + cls : ""), type: "button", "data-act": act }, label));
+    return list.map((b) => Array.isArray(b)
+      ? h("button", { class: "btn small" + (b[2] ? " " + b[2] : ""), type: "button", "data-act": b[0] }, b[1]) : b);
   }
   // The note box. Whatever is typed goes with the button pressed: what to change, a question, or why it's dropped.
-  function noteBox(a, summary, placeholder, buttons, extra) {
+  function noteBox(a, summary, placeholder, buttons, extra, foot) {
     return h("details", { class: "more", id: "more-" + a.id },
       h("summary", null, summary),
       h("label", { class: "visually-hidden", for: "note-" + a.id }, "Note to Claude"),
       h("textarea", { id: "note-" + a.id, rows: "2", maxlength: "1000", placeholder: placeholder }),
-      h("div", { class: "row" }, btns(buttons), extra));
+      h("div", { class: "row" }, btns(buttons), extra),
+      foot);
   }
 
   // The title: an Asana task's name links to Asana, after its parent task's name, so a bare
@@ -1093,16 +1067,21 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     const first = drafted ? ["change", "Ask Claude to change it"] : ["ask", "Ask Claude to do it"];
     const hint = drafted ? "e.g. make it shorter and warmer, a question, or why you're dropping it"
                          : "e.g. how Claude should do it, a question, or why you're dropping it";
+    // "Hand off to Claude Code" sits beside "Ask Claude to do it", unless Claude suggests it: then it's on the card.
+    const suggested = !!a.sessionSuggested;
+    const ask = [first, suggested ? null : handoffBtn(a, false, true), ["note", "Ask a question"]].filter(Boolean);
+    const foot = h("p", { class: "hint" }, "“" + first[1] + "”: Claude does it on its next check, for quick jobs. "
+      + "“Hand off to Claude Code”: Claude opens a new Claude Code session to work through a bigger job with you.");
     // While a Claude Code session has it, the session is where to ask for things, so the note box steps aside.
     return h("li", { class: "item", "data-id": a.id, "data-prio": prio(a) },
       h("input", { type: "checkbox", class: "tick", id: "tick-" + a.id, "aria-label": "Done: " + a.text }),
       h("div", { class: "body" },
         head(a, drafted ? "What Claude drafted" : isAsana(a) ? "From Asana" : "Claude", withCall),
-        ...(a.sessionAt ? sessionRow(a) : [
+        ...(a.sessionAt ? [sessionRow(a)] : [
+          suggested ? h("div", { class: "row" }, handoffBtn(a, true, true)) : null,
           fu ? h("div", { class: "row" }, snoozeSelect(a), h("button", { class: "btn small danger", type: "button", "data-act": "drop" }, "Dismiss")) : null,
-          fu ? noteBox(a, "Ask Claude", hint, [first, ["note", "Ask a question"]])
-             : noteBox(a, "Ask Claude, snooze or drop", hint, [first, ["note", "Ask a question"], ["drop", "Drop", "danger"]], snoozeSelect(a)),
-          handoffBox(a)])),
+          fu ? noteBox(a, "Ask Claude", hint, ask, null, foot)
+             : noteBox(a, "Ask Claude, snooze or drop", hint, [...ask, ["drop", "Drop", "danger"]], snoozeSelect(a), foot)])),
       prioSelect(a));
   }
   function planItem(a) {
@@ -1112,9 +1091,11 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
         h("label", { class: "label", for: "note-" + a.id }, "Anything to change first? (optional)"),
         h("textarea", { id: "note-" + a.id, rows: "2", maxlength: "1000" }),
         h("div", { class: "row" },
-          h("button", { class: "btn primary", type: "button", "data-act": "go" }, "Go ahead"),
+          h("button", { class: "btn" + (a.sessionSuggested ? "" : " primary"), type: "button", "data-act": "go" }, "Go ahead"),
+          handoffBtn(a, !!a.sessionSuggested, false),
           h("button", { class: "btn", type: "button", "data-act": "drop" }, "Not needed")),
-        handoffBox(a)),
+        h("p", { class: "hint" }, "“Go ahead”: Claude does it on its next check, as planned. "
+          + "“Hand off to Claude Code”: Claude opens a new Claude Code session to work through it with you instead.")),
       prioSelect(a));
   }
   function claudeTurnItem(a) {
@@ -1169,7 +1150,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     document.querySelectorAll("#app textarea[id^='note-'], #app textarea[id^='fbnote-'], #app [id^='edit-']").forEach((t) => { if (t.value) values[t.id] = t.value; });
     const open = [...document.querySelectorAll("details.more[open]")].map((d) => d.id);
     const f = document.activeElement;
-    const focus = f && f.id && (f.id.startsWith("note-") || f.id.startsWith("fbnote-") || f.id.startsWith("prio-") || f.id.startsWith("edit-") || f.id.startsWith("ho-")) ? { id: f.id, s: f.selectionStart, e: f.selectionEnd } : null;
+    const focus = f && f.id && (f.id.startsWith("note-") || f.id.startsWith("fbnote-") || f.id.startsWith("prio-") || f.id.startsWith("edit-")) ? { id: f.id, s: f.selectionStart, e: f.selectionEnd } : null;
     return { values, open, focus };
   }
   function restore(k) {

@@ -233,7 +233,7 @@
   }
 
   const user = { isOwner: () => Promise.resolve(true) };
-  // Claude on the page writing a hand-off prompt: canned here, built from the item's card and streamed in.
+  // Claude on the page writing a hand-off prompt: canned here, built from the item's card.
   const sample = (input, opts) => {
     let card = {};
     try { card = JSON.parse(String(input).split("The card, as JSON:")[1]); } catch (e) {}
@@ -253,8 +253,7 @@
       setTimeout(tick, 500);
     });
   };
-  // No local server here, as on most computers: "Start the session" copies the prompt instead.
-  const mcp = { callTool: () => Promise.reject(Object.assign(new Error("No local server in this demo"), { code: "server_not_connected" })) };
-  const caps = { db, user, sample, mcp };
+  // No local server here, as on most computers, so "Hand off to Claude Code" copies the prompt to paste.
+  const caps = { db, user, sample };
   window.claude = { use: (name) => Promise.resolve(Object.prototype.hasOwnProperty.call(caps, name) ? caps[name] : null) };
 })();

@@ -75,12 +75,13 @@ Put it at the end of the summary doc, under a "Tidied transcript" heading. If th
 Google Drive `create_file` with:
 - `title`: `Call summary: <other person or meeting> & <first name from settings> – <topic> – YYYY-MM-DD`
 - `contentMimeType`: `text/html`, and `textContent`: the summary as simple HTML. Google turns it into a formatted Doc. Use only h1–h3, p, b, i, a, ul/ol/li and table/tr/th/td. Google's import loses some things, so:
-  - for a long quote, use its own paragraph in italics, indented: `<p style="margin-left:36pt"><i>…</i></p>` (a `<blockquote>` comes out as plain text);
+  - give every paragraph and list a gap after it, or they come out touching: `<p style="margin-bottom:10pt">`, `<ul style="margin-bottom:10pt">` and `<ol style="margin-bottom:10pt">`. A plain `<p>` gets no space at all. Don't use empty paragraphs for spacing;
+  - for a long quote, use its own paragraph in italics, indented: `<p style="margin-left:36pt;margin-bottom:10pt"><i>…</i></p>` (a `<blockquote>` comes out as plain text);
   - write list letters into the text ("a) …"), because lettered lists come out numbered;
   - avoid nested lists (they get flattened), `<hr>` (it merges into the heading after it) and bold inside table cells (it's dropped; header rows won't be bold either).
 - `parentId`: the folder ID from settings.md, if there is one.
 
-Put an AI disclaimer paragraph straight after the summary's title heading (never above it), so whoever opens the doc knows straight away that Claude wrote it and how far the user has checked it: `<p><i>AI disclaimer: summarised by Claude (AI) from the call's transcript. <first name> hasn't reviewed it yet.</i></p>`. If the user shaped the summary (say, they told you what to focus on), say that instead of "hasn't reviewed it yet", but never claim a review that hasn't happened. A separate tidied-transcript doc gets the same kind of line under its title: "AI disclaimer: tidied by Claude (AI) from the call's transcript. …"
+Put an AI disclaimer paragraph straight after the summary's title heading (never above it), so whoever opens the doc knows straight away that Claude wrote it and how far the user has checked it: `<p style="margin-bottom:10pt"><i>AI disclaimer: summarised by Claude (AI) from the call's transcript. <first name> hasn't reviewed it yet.</i></p>`. If the user shaped the summary (say, they told you what to focus on), say that instead of "hasn't reviewed it yet", but never claim a review that hasn't happened. A separate tidied-transcript doc gets the same kind of line under its title: "AI disclaimer: tidied by Claude (AI) from the call's transcript. …"
 
 Note the new doc's link in its plain form, `https://docs.google.com/document/d/<id>/edit`, without the `?usp=…` tail the tool returns.
 

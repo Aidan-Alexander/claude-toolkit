@@ -80,6 +80,7 @@ This grew out of [HartreeWorks' summarise-call skill](https://github.com/Hartree
 
 ## Changes
 
+- 2026-12-16: Summary docs now have space between paragraphs. They used to come out touching.
 - 2026-11-11: Every summary doc has a one-line AI disclaimer under its title, saying Claude wrote it and you haven't reviewed it yet, so anyone you share it with knows. Change or delete the line once you have.
 - 2026-11-10: The toolkit is now a Claude Code plugin, so setup no longer downloads anything with curl, which auto mode and some organisations' settings blocked. The setup line installs the plugin if you don't have it yet. Your settings now live in `~/.claude/toolkit/`; setting up or updating again moves an older install's settings there for you. To update, say "update Aidan's toolkit".
 - 2026-11-06: Lists recent calls with Granola's `search_meetings`: the connector no longer has `list_meetings`.

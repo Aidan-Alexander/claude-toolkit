@@ -120,3 +120,4 @@ Claude installs the toolkit plugin if you don't have it yet, checks your connect
 - 2026-11-13: With the Google Slides connector, Claude can make a deck too, with the AI disclaimer under its title on the first slide. Forms are drafted as a doc, ready to paste into Google Forms, because there's no Google Forms connector yet. With the Google Sheets connector, sheets can have several tabs and formulas.
 - 2026-11-17: The model choice under the gear now says what it's for: it picks who does each whole check, so it's the main way to use less of your Claude allowance, and Sonnet is likelier to miss the odd action.
 - 2026-11-26: Calls no longer get stuck as "still going". Granola now stamps transcripts with the time of day instead of the time since recording started, and the check reads both.
+- 2026-12-16: Docs Claude drafts now have space between paragraphs. They used to come out touching.

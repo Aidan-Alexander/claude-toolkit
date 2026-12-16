@@ -78,7 +78,7 @@ I want to change the words Claude Code shows while it's working ("Thinking…", 
 
 ### Life
 
-- **Bunny watcher:** hourly. Checks a rabbit sanctuary's adoption page and sends my phone a push notification when the status of one of the bunnies changes, e.g. "Ravioli is now reserved 😭"
+- **Bunny watcher:** switched off since December 2026. Every hour, it checked a rabbit sanctuary's adoption page and sent my phone a push notification when the status of one of the bunnies changed, e.g. "Ravioli is now reserved 😭"
 
 I keep track of everything that runs on its own on my automations page (above).
 

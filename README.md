@@ -68,7 +68,7 @@ I want to change the words Claude Code shows while it's working ("Thinking…", 
 
 ### The AIM website
 
-- **Charity directory rebuild:** nightly. Rebuilds the charity directory on the AIM website from our database so that the latest changes to the database are reflected.
+- **Charity directory rebuild:** nightly. Rebuilds the charity directory on the AIM website from our database so that the latest changes to the database are reflected. Then it tells us in Slack which charities were added, removed or edited, so we notice if someone ticks the wrong box.
 - **Website code backup:** every month, copies the website's custom code into a backup Google Doc whenever it has changed.
 - **circle-crop:** crops a folder of headshots into clean transparent circles, and checks each one. We used it for the founder photos on the AIM website.
 

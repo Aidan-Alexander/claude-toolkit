@@ -342,16 +342,39 @@ select.snooze:hover { border-color: var(--accent); color: var(--accent); }
 .empty { margin: 0; color: var(--muted); background: color-mix(in oklab, var(--surface) 60%, transparent); border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 20px; }
 .notice { margin: 0; padding: 13px 18px; border-radius: var(--radius-sm); background: var(--amber-soft); border: 1px solid var(--amber-line); color: var(--ink); box-shadow: var(--shadow-callout); }
 
-/* recent calls: one white card, a row per call */
+/* recent calls: one white card, a row per call; a call with actions opens to list them */
 ul.list.calls { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 2px 18px; box-shadow: var(--shadow-sm); }
 .calls:empty { display: none; }
-.calls li { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.calls li:last-child { border-bottom: 0; }
+.calls > li { border-bottom: 1px solid var(--line); }
+.calls > li:last-child { border-bottom: 0; }
+.call-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 14px; align-items: baseline; padding: 12px 0; }
+.call-row.has-acts { cursor: pointer; }
 .calls .date { font: 500 0.75rem/1.4 var(--font-mono); color: var(--faint); }
-.calls li > :nth-child(2) { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }  /* the call's title, linked or not */
+.call-row > :nth-child(2) { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }  /* the call's title, linked or not */
 .calls a { text-decoration: none; }
 .calls a:hover { color: var(--accent); }
 .calls .count { font-size: 0.82rem; color: var(--muted); white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; }
+/* "3 actions" opens the call: its chevron points right, and down while it's open */
+button.call-toggle { display: inline-flex; align-items: center; gap: 7px; font: inherit; color: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+button.call-toggle::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+button.call-toggle[aria-expanded="true"]::after { transform: rotate(45deg); }
+.call-row.has-acts:hover:not(:has(a:hover)) button.call-toggle, button.call-toggle:focus-visible { color: var(--accent); }
+/* an open call's actions, done and dropped ones struck through; each name takes you to that action on the page */
+ul.call-acts { list-style: none; margin: -4px 0 14px calc(7rem + 14px); padding: 0 0 0 14px; border-left: 2px solid var(--line); display: flex; flex-direction: column; }
+ul.call-acts li { display: flex; gap: 14px; align-items: baseline; justify-content: space-between; padding: 5px 0; }
+button.goto, .call-acts .t { font: inherit; font-size: 0.92rem; line-height: 1.4; text-align: left; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+button.goto { background: none; border: 0; padding: 0; cursor: pointer; }
+button.goto:hover, button.goto:focus-visible { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.call-acts .gone .goto, .call-acts .gone .t { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.call-acts .gone .goto:hover, .call-acts .gone .goto:focus-visible { color: var(--accent); }
+.call-acts .where { font: 500 0.72rem/1.4 var(--font-mono); color: var(--muted); white-space: nowrap; }
+.call-acts .gone .where { color: var(--faint); }
+/* the action a name took you to lights up for a moment */
+@keyframes flash-card { 0%, 45% { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 30%, transparent); } }
+@keyframes flash-row { 0%, 45% { background-color: var(--accent-soft); box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft); } }
+.item.flash { animation: flash-card 2.2s ease-out; }
+.done-item.flash { animation: flash-row 2.2s ease-out; }
+.item:focus, .done-item:focus { outline: none; }
 
 /* snoozed, and done and dropped */
 details.done > summary { list-style: none; cursor: pointer; font: 600 0.72rem/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.14em; color: var(--muted); display: inline-flex; align-items: center; gap: 9px; }
@@ -379,7 +402,9 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
 @media (max-width: 560px) {
   .doc-row { grid-template-columns: minmax(0, 1fr) auto; }
   .doc-row .doc-url { grid-column: 1 / -1; grid-row: 2; }
-  .calls li { grid-template-columns: 1fr; gap: 3px; }
+  .call-row { grid-template-columns: 1fr; gap: 3px; }
+  ul.call-acts { margin-left: 0; }
+  ul.call-acts li { flex-direction: column; gap: 1px; }
   .add-opts { padding-left: 4px; }
   .item { padding: 14px 12px 12px; gap: 4px 12px; }
   .item > .prio-wrap { top: 12px; right: 10px; }
@@ -1069,6 +1094,82 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       }));
   }
 
+  // ---------- recent calls: a call's actions, and going to one ----------
+  // Where an action from a call is now: a few words for it, and the list it's in on this page (none once it was
+  // done more than 30 days ago, as Done and dropped only goes back that far).
+  function whereNow(a) {
+    if (a.state === "needs_ok") return { text: "Plan to approve", list: "list-ok" };
+    if (a.state === "queued" || a.state === "working") return { text: "With Claude", list: "list-claude" };
+    if (asleep(a)) return { text: "Snoozed until " + fmtDay(a.snoozeUntil), list: "list-snoozed" };
+    if (a.state === "open" || a.state === "snoozed")
+      return { text: a.kind === "drafted" ? "Draft to check" : a.kind === "did" ? "To review" : "To do", list: "list-todo" };
+    if (a.state === "done" || a.state === "dropped") {
+      const word = a.undone ? "Undone" : a.state === "dropped" ? "Dropped" : a.approved ? "Approved" : a.feedbackAt ? "Feedback sent" : "Done";
+      const listed = (a.doneAt || "") >= new Date(Date.now() - 30 * DAY).toISOString();
+      return { text: word + " " + fmtDay(a.doneAt), list: listed ? "list-done" : null, gone: true };
+    }
+    return { text: "", list: null };
+  }
+  function callAct(a) {
+    const w = whereNow(a);
+    return h("li", { class: w.gone ? "gone" : null },
+      w.list ? h("button", { class: "goto", type: "button", "data-goto": a.id, title: "Go to it" }, a.text)
+             : h("span", { class: "t", title: "Done over 30 days ago, so it's no longer on this page" }, a.text),
+      h("span", { class: "where" }, w.text));
+  }
+  const openCalls = new Set();  // the calls you've opened under Recent calls, while the page is open
+  // Takes you to an action wherever it is on the page and lights it up for a moment. A search or filter that hides
+  // it gives way, and Snoozed or Done and dropped opens if it's in there.
+  function goTo(id) {
+    const a = S.actions.get(id);
+    const list = a && whereNow(a).list;
+    if (!list) return;
+    const find = () => $(list).querySelector("[data-id=\"" + CSS.escape(id) + "\"]");
+    if (!find() && (S.filter || S.query)) { S.filter = null; S.query = ""; $("search").value = ""; render(); }
+    const el = find();
+    if (!el) return;
+    const fold = el.closest("details");
+    if (fold) fold.open = true;
+    const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const box = el.getBoundingClientRect();
+    const there = calm || (box.top >= 0 && box.bottom <= innerHeight);
+    el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+    // It lights up once the page has scrolled to it (or after 1.5s, in browsers that don't say when scrolling ends).
+    let lit = false;
+    const light = () => {
+      if (lit) return;
+      lit = true;
+      el.classList.remove("flash");
+      void el.offsetWidth;  // restarts the light-up if it's still on
+      el.classList.add("flash");
+    };
+    if (there) light();
+    else {
+      const settle = () => {  // a scroll that ends with it still off screen was some other scroll: keep waiting
+        if (lit) return;
+        const r = el.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < innerHeight) light();
+        else window.addEventListener("scrollend", settle, { once: true });
+      };
+      window.addEventListener("scrollend", settle, { once: true });
+      setTimeout(light, 1500);
+    }
+    el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+  }
+  document.addEventListener("click", (e) => {
+    const go = e.target.closest && e.target.closest("button[data-goto]");
+    if (go) { goTo(go.getAttribute("data-goto")); return; }
+    // Anywhere on a call's row but its title (which opens the summary) opens or closes it.
+    const row = e.target.closest && e.target.closest(".call-row.has-acts");
+    if (!row || e.target.closest("a")) return;
+    const id = row.parentNode.getAttribute("data-call");
+    if (openCalls.has(id)) openCalls.delete(id); else openCalls.add(id);
+    render();
+    const b = document.querySelector("#list-calls li[data-call=\"" + CSS.escape(id) + "\"] button.call-toggle");
+    if (b) b.focus({ preventScroll: true });
+  });
+
   function capture() {
     const values = {};
     document.querySelectorAll("#app textarea[id^='note-'], #app textarea[id^='fbnote-'], #app [id^='edit-']").forEach((t) => { if (t.value) values[t.id] = t.value; });
@@ -1180,16 +1281,26 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
         h("span", { class: "when" }, (a.undone ? "undone " : a.state === "dropped" ? (isFollowup(a) ? "dismissed " : "dropped ") : a.approved ? "approved " : a.feedbackAt ? "feedback sent " : "done ") + fmtDay(a.doneAt)),
         h("button", { class: "btn small", type: "button", "data-act": "undo" }, "Undo")))));
 
+    // A call with actions opens to list them all, done and dropped ones too; each name takes you to that action.
     const calls = S.calls.filter((c) => c.addedAt).slice(0, 12);
     $("empty-calls").hidden = !S.got.has("calls") || calls.length > 0;
+    const byCall = new Map();
+    for (const a of all) if (a.callId) { if (!byCall.has(a.callId)) byCall.set(a.callId, []); byCall.get(a.callId).push(a); }
     $("list-calls").replaceChildren(...calls.map((c) => {
       const u = callUrl(c.summaryUrl, c.id);
-      const count = c.error ? "Couldn't work out the actions" : c.actionCount ? c.actionCount + " action" + (c.actionCount === 1 ? "" : "s") : "No clear actions for you";
-      return h("li", null,
-        h("span", { class: "date" }, fmtDay(c.date)),
-        u ? h("a", { href: u, target: "_blank", rel: "noopener" }, c.title || "Call summary") : h("span", null, c.title || "Call"),
-        h("span", { class: "count" }, count,
-          S.prevSeen && c.addedAt && c.addedAt > S.prevSeen ? h("span", { class: "chip new" }, "New") : null));
+      const acts = (byCall.get(c.id) || []).sort((p, q) => (p.n || 0) - (q.n || 0) || (p.createdAt || "").localeCompare(q.createdAt || ""));
+      const plural = (k) => k + " action" + (k === 1 ? "" : "s");
+      const count = acts.length ? plural(acts.length) : c.error ? "Couldn't work out the actions" : c.actionCount ? plural(c.actionCount) : "No clear actions for you";
+      const open = acts.length > 0 && openCalls.has(c.id);
+      return h("li", { "data-call": c.id },
+        h("div", { class: acts.length ? "call-row has-acts" : "call-row" },
+          h("span", { class: "date" }, fmtDay(c.date)),
+          u ? h("a", { href: u, target: "_blank", rel: "noopener" }, c.title || "Call summary") : h("span", null, c.title || "Call"),
+          h("span", { class: "count" },
+            acts.length ? h("button", { class: "call-toggle", type: "button", "aria-expanded": String(open), "aria-controls": open ? "acts-" + c.id : null,
+              title: open ? "Hide this call's actions" : "Show this call's actions" }, count) : count,
+            S.prevSeen && c.addedAt && c.addedAt > S.prevSeen ? h("span", { class: "chip new" }, "New") : null)),
+        open ? h("ul", { class: "call-acts", id: "acts-" + c.id, "aria-label": "Actions from " + (c.title || "this call") }, acts.map(callAct)) : null);
     }));
 
     $("list-fb").replaceChildren(...S.feedback.map((f) => h("li", { class: "thread" },

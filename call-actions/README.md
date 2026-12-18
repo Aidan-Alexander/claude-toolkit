@@ -122,3 +122,4 @@ Claude installs the toolkit plugin if you don't have it yet, checks your connect
 - 2026-11-26: Calls no longer get stuck as "still going". Granola now stamps transcripts with the time of day instead of the time since recording started, and the check reads both.
 - 2026-12-16: Docs Claude drafts now have space between paragraphs. They used to come out touching.
 - 2026-12-18: Point at an item and a # appears beside its title: point at the # to see the item's ID, and click it to copy a reference to the item (its title, ID and where your tracker is) to paste into any Claude chat.
+- 2026-12-18: Each call under Recent calls now opens to list its actions, done and dropped ones too, with where each one is now. Click an action's name to go straight to it on the page: up among your to-dos, plans or what Claude is doing, or down in Snoozed or Done and dropped.

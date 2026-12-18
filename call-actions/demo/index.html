@@ -250,6 +250,22 @@ details.more.change .row { margin-top: 0; }
 button.edit { display: inline-grid; place-content: center; vertical-align: -4px; margin-left: 6px; width: 26px; height: 26px; padding: 0; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint); cursor: pointer; }
 button.edit:hover, button.edit:focus-visible { color: var(--accent); border-color: var(--line-strong); background: var(--surface); }
 button.edit svg { width: 14px; height: 14px; }
+/* The # beside the pencil, shown while you point at an item: pointing at it shows the item's ID, and clicking it copies
+   a reference any Claude chat can find the item by. Its tip sits under it (the page keeps the tip on the card). */
+.title-tools { white-space: nowrap; }
+button.copy-id { position: relative; display: inline-grid; place-content: center; vertical-align: -4px; margin-left: 2px; width: 26px; height: 26px; padding: 0; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.title-tools > button.copy-id:first-child { margin-left: 6px; }
+.item:hover button.copy-id, .done-item:hover button.copy-id, button.copy-id:focus-visible, button.copy-id.copied { opacity: 1; }
+@media (hover: none) { button.copy-id { opacity: 1; } }
+button.copy-id:hover, button.copy-id:focus-visible { color: var(--accent); border-color: var(--line-strong); background: var(--surface); }
+button.copy-id svg { width: 14px; height: 14px; }
+button.copy-id::after { content: attr(data-tip); position: absolute; z-index: 3; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 5px 9px; border-radius: 8px; background: var(--ink); color: var(--surface); font: 500 0.74rem/1.2 var(--font-mono); letter-spacing: 0; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+button.copy-id.tip-start::after { left: 0; transform: none; }
+button.copy-id.tip-end::after { left: auto; right: 0; transform: none; }
+button.copy-id:hover::after, button.copy-id:focus-visible::after, button.copy-id.copied::after { opacity: 1; }
+.id-fallback { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 0.84rem; font-weight: 400; color: var(--muted); }
+.id-fallback input { flex: 1 1 260px; min-width: 0; font: 500 0.8rem/1.3 var(--font-mono); padding: 5px 9px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.done-item .t-line { overflow-wrap: anywhere; }
 .edit-form { display: flex; flex-direction: column; gap: 6px; }
 .edit-form input.edit-title { width: 100%; box-sizing: border-box; font-weight: 600; font-size: 1rem; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
 .edit-form input.edit-title:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -645,6 +661,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
   function act(id, what, days) {
     const a = S.actions.get(id);
     if (!a) return;
+    if (what === "copy-id") { copyId(a); return; }
     const now = new Date().toISOString();
     const box = $("note-" + id);
     const note = box ? box.value.trim() : "";
@@ -866,6 +883,68 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
   // The title: an Asana task's name links to Asana, after its parent task's name, so a bare
   // "Review" says what it's part of. The pencil opens the title and description for editing.
   const PENCIL = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.2 2.3a1.6 1.6 0 0 1 2.3 2.3L5.2 12.9 2 14l1.1-3.2z"/><path d="M10 3.5l2.5 2.5"/></svg>';
+  const HASH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6.6 2.5 5.2 13.5M10.8 2.5 9.4 13.5M2.8 5.8h10.9M2.3 10.2h10.9"/></svg>';
+  // An item's ID, for naming it in other Claude chats. The # beside its title shows the ID when you point at it, and
+  // clicking copies a reference with the title, the ID and where the item lives, so any chat can find it.
+  const ITEM_HOME = "on my Call actions tracker, whose link is in ~/.claude/toolkit/call-actions/settings.md";
+  const copiedAt = new Map();    // id → when its reference was copied: the # says so for a moment
+  const copyFailed = new Map();  // id → when this page couldn't copy it: the item shows it to copy by hand
+  function itemRef(a) { return "“" + a.text + "” (item actions/" + a.id + " " + ITEM_HOME + ")"; }
+  function idTip(a) { return copiedAt.has(a.id) ? "Copied" : a.id + " · click to copy"; }
+  function idBtn(a) {
+    const b = h("button", { class: "copy-id" + (copiedAt.has(a.id) ? " copied" : ""), type: "button", id: "cid-" + a.id,
+      "data-act": "copy-id", "data-tip": idTip(a), "aria-label": "Copy this item's ID, " + a.id });
+    b.innerHTML = HASH;
+    return b;
+  }
+  function idFallback(a) {
+    const at = copyFailed.get(a.id);
+    if (!at || Date.now() - at > 10 * 60000) return null;
+    return h("div", { class: "id-fallback" }, "This page couldn't copy it, so here it is to copy yourself:",
+      h("input", { type: "text", readonly: "readonly", id: "cidf-" + a.id, value: itemRef(a), "aria-label": "This item's reference" }));
+  }
+  function copyId(a) {
+    copyText(itemRef(a)).then((ok) => {
+      if (!ok) {
+        copyFailed.set(a.id, Date.now());
+        render();
+        const f = $("cidf-" + a.id);
+        if (f) { f.focus(); f.select(); }
+        return;
+      }
+      if (copyFailed.delete(a.id)) render();
+      const at = Date.now();
+      copiedAt.set(a.id, at);
+      const show = () => {
+        const b = $("cid-" + a.id);
+        if (b) { b.classList.toggle("copied", copiedAt.has(a.id)); b.setAttribute("data-tip", idTip(a)); }
+      };
+      show();
+      setTimeout(() => { if (copiedAt.get(a.id) === at) { copiedAt.delete(a.id); show(); } }, 1600);
+    });
+  }
+  // The tip sits under the #, centred, unless that would run off the card: then it lines up with the # instead.
+  function placeTip(b) {
+    const box = (b.closest(".item, .done-item") || document.body).getBoundingClientRect();
+    const r = b.getBoundingClientRect();
+    const mid = r.left + r.width / 2, half = (String(b.getAttribute("data-tip")).length * 7.2 + 20) / 2;  // about half the tip's width
+    const start = mid - half < box.left + 6;
+    b.classList.toggle("tip-start", start);
+    b.classList.toggle("tip-end", !start && mid + half > box.right - 6);
+  }
+  document.addEventListener("pointerover", (e) => { const b = e.target.closest && e.target.closest("button.copy-id"); if (b) placeTip(b); });
+  document.addEventListener("focusin", (e) => { if (e.target.matches && e.target.matches("button.copy-id")) placeTip(e.target); });
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    try {
+      const t = h("textarea", { style: "position:fixed;top:0;left:0;opacity:0", "aria-hidden": "true" }, text);
+      document.body.append(t);
+      t.select();
+      const ok = document.execCommand("copy");
+      t.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
   function titleEl(a) {
     const words = [a.asanaParent ? h("span", { class: "parent" }, a.asanaParent + " › ") : null, a.text];
     const u = isAsana(a) && safeUrl(a.asanaUrl);
@@ -876,7 +955,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       u ? h("a", { class: "title-link", href: u, target: "_blank", rel: "noopener", title: "Open in Asana" },
             words, h("span", { class: "arrow", "aria-hidden": "true" }, "↗"))
         : h("span", null, words),
-      pencil);
+      h("span", { class: "title-tools" }, pencil, idBtn(a)));
   }
   function editForm(a) {
     return h("div", { class: "edit-form" },
@@ -890,7 +969,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
   // An item's top: the title, its chips and Claude's lines; or, while you edit it, the edit form.
   function head(a, label, withCall) {
     if (S.editing === a.id) return [editForm(a), metaRow(a, withCall)];
-    return [titleEl(a), metaRow(a, withCall), ...claudeLines(a, a.claudeEdited ? "Description, edited by you" : label)];
+    return [titleEl(a), idFallback(a), metaRow(a, withCall), ...claudeLines(a, a.claudeEdited ? "Description, edited by you" : label)];
   }
 
   // Something Claude did itself (a calendar hold, an agenda point): thank it, ask for a change, or drop it.
@@ -946,7 +1025,8 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     const working = a.state === "working";
     return h("li", { class: "item quiet", "data-id": a.id },
       h("div", { class: "body" },
-        h("div", { class: "text" }, a.text),
+        h("div", { class: "text" }, a.text, h("span", { class: "title-tools" }, idBtn(a))),
+        idFallback(a),
         h("div", { class: "meta" },
           a.request === "undo"
             ? h("span", { class: "chip claude" }, working ? "Claude is undoing it" : "Undo queued: Claude reverses it on its next check")
@@ -1083,7 +1163,8 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     $("n-snoozed").textContent = sleeping.length ? "(" + sleeping.length + ")" : "";
     $("list-snoozed").replaceChildren(...sleeping.map((a) => h("div", { class: "done-item snz", "data-id": a.id },
       h("span", { class: "t-wrap" },
-        h("span", { class: "t" }, a.text),
+        h("span", { class: "t-line" }, h("span", { class: "t" }, a.text), h("span", { class: "title-tools" }, idBtn(a))),
+        idFallback(a),
         h("span", { class: "why" }, a.callTitle || (isFollowup(a) ? "Waiting on a reply" + (a.who ? ", " + a.who : "") : isAsana(a) ? "From Asana" : "Added by you"))),
       h("span", { class: "row" },
         h("span", { class: "when" }, "until " + fmtDay(a.snoozeUntil)),
@@ -1092,7 +1173,8 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     $("n-done").textContent = done.length ? "(" + done.length + ")" : "";
     $("list-done").replaceChildren(...done.map((a) => h("div", { class: "done-item", "data-id": a.id },
       h("span", { class: "t-wrap" },
-        h("span", { class: "t" }, a.text),
+        h("span", { class: "t-line" }, h("span", { class: "t" }, a.text), h("span", { class: "title-tools" }, idBtn(a))),
+        idFallback(a),
         a.note && a.noteAt === a.doneAt ? h("span", { class: "why" }, a.note) : null),
       h("span", { class: "row" },
         h("span", { class: "when" }, (a.undone ? "undone " : a.state === "dropped" ? (isFollowup(a) ? "dismissed " : "dropped ") : a.approved ? "approved " : a.feedbackAt ? "feedback sent " : "done ") + fmtDay(a.doneAt)),

@@ -121,3 +121,4 @@ Claude installs the toolkit plugin if you don't have it yet, checks your connect
 - 2026-11-17: The model choice under the gear now says what it's for: it picks who does each whole check, so it's the main way to use less of your Claude allowance, and Sonnet is likelier to miss the odd action.
 - 2026-11-26: Calls no longer get stuck as "still going". Granola now stamps transcripts with the time of day instead of the time since recording started, and the check reads both.
 - 2026-12-16: Docs Claude drafts now have space between paragraphs. They used to come out touching.
+- 2026-12-18: Point at an item and a # appears beside its title: point at the # to see the item's ID, and click it to copy a reference to the item (its title, ID and where your tracker is) to paste into any Claude chat.

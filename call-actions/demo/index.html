@@ -390,6 +390,13 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
 .done-item .t { text-decoration: line-through; text-decoration-color: var(--faint); color: var(--muted); overflow-wrap: anywhere; }
 .done-item .why { font-size: 0.84rem; color: var(--faint); overflow-wrap: anywhere; }
 .done-item .when { font: 500 0.72rem/1 var(--font-mono); color: var(--faint); white-space: nowrap; }
+/* View on a snoozed or done row opens the item as it was, below the row, without bringing it back */
+.done-item:has(> .item-view) { flex-wrap: wrap; }
+.done-item:has(> .item-view) > .t-wrap { flex: 1 1 0; }
+.item-view { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-bottom: 2px; }
+.item-view .hint { margin: 0; font-size: 0.84rem; color: var(--muted); }
+.done-item .t[data-view-item] { cursor: pointer; }
+.done-item .t[data-view-item]:hover { color: var(--accent); }
 
 /* tell Claude */
 .fb form { display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
@@ -405,6 +412,8 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
   .call-row { grid-template-columns: 1fr; gap: 3px; }
   ul.call-acts { margin-left: 0; }
   ul.call-acts li { flex-direction: column; gap: 1px; }
+  .done-item { flex-wrap: wrap; row-gap: 6px; }
+  .done-item > .t-wrap, .done-item:has(> .item-view) > .t-wrap { flex: 1 1 100%; }
   .add-opts { padding-left: 4px; }
   .item { padding: 14px 12px 12px; gap: 4px 12px; }
   .item > .prio-wrap { top: 12px; right: 10px; }
@@ -1094,6 +1103,49 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       }));
   }
 
+  // ---------- viewing a snoozed or done item (added 2026-12-18) ----------
+  // Each row under Snoozed and Done and dropped has a View button (and a clickable title) that opens the item as it
+  // was: where it came from, Claude's note and links, and your messages. Nothing changes: it stays done or snoozed.
+  const viewing = new Set();  // the rows you've opened, while the page is open
+  function itemView(a) {
+    const label = a.claudeEdited ? "Description, edited by you" : a.kind === "drafted" ? "What Claude drafted"
+      : a.kind === "did" ? "What Claude did" : a.kind === "plan" ? "Claude's plan" : isAsana(a) ? "From Asana" : "Claude";
+    const chips = [
+      isAsana(a) ? asanaChip(a) : null,
+      a.callTitle ? callChip(a) : null,
+      isFollowup(a) ? h("span", { class: "chip" }, a.channel === "slack" ? "Slack" : "Email") : null,
+      a.who ? h("span", { class: "chip" }, a.who) : null,
+      a.createdAt ? h("span", { class: "age" }, "added " + fmtDay(a.createdAt)) : null,
+    ].filter(Boolean);
+    const lines = claudeLines(a, label);
+    return h("div", { class: "item-view", id: "view-" + a.id },
+      chips.length ? h("div", { class: "meta" }, chips) : null,
+      lines.length ? lines : h("p", { class: "hint" }, "Nothing more to show: Claude left no note, links or messages on this one."));
+  }
+  // render() calls this once it has drawn the Snoozed and Done and dropped rows.
+  function addViews() {
+    for (const row of document.querySelectorAll("#list-snoozed > .done-item, #list-done > .done-item")) {
+      const a = S.actions.get(row.getAttribute("data-id"));
+      const tools = row.querySelector(":scope > .row");
+      if (!a || !tools) continue;
+      const open = viewing.has(a.id);
+      tools.insertBefore(h("button", { class: "btn small", type: "button", "data-view-item": a.id, "aria-expanded": String(open),
+        "aria-controls": open ? "view-" + a.id : null }, open ? "Hide" : "View"), tools.querySelector("button"));
+      const t = row.querySelector(".t");
+      if (t) t.setAttribute("data-view-item", a.id);
+      if (open) row.append(itemView(a));
+    }
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-view-item]");
+    if (!b) return;
+    const id = b.getAttribute("data-view-item");
+    if (viewing.has(id)) viewing.delete(id); else viewing.add(id);
+    render();
+    const again = document.querySelector("button[data-view-item=\"" + CSS.escape(id) + "\"]");
+    if (again && b.tagName === "BUTTON") again.focus({ preventScroll: true });
+  });
+
   // ---------- recent calls: a call's actions, and going to one ----------
   // Where an action from a call is now: a few words for it, and the list it's in on this page (none once it was
   // done more than 30 days ago, as Done and dropped only goes back that far).
@@ -1125,6 +1177,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
     const list = a && whereNow(a).list;
     if (!list) return;
     const find = () => $(list).querySelector("[data-id=\"" + CSS.escape(id) + "\"]");
+    if ((list === "list-done" || list === "list-snoozed") && !viewing.has(id)) { viewing.add(id); render(); }
     if (!find() && (S.filter || S.query)) { S.filter = null; S.query = ""; $("search").value = ""; render(); }
     const el = find();
     if (!el) return;
@@ -1308,6 +1361,7 @@ details.done > div:not(:empty) { background: var(--surface); border: 1px solid v
       f.reply ? bubble("claude", "Claude", f.reply)
               : h("p", { class: "pending-line" }, "Claude reads this on its next check."))));
 
+    addViews();
     restore(kept);
   }
 
